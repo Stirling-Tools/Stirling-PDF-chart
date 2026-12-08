@@ -2,6 +2,26 @@ apiVersion: v1
 entries:
   stirling-pdf-chart:
   - apiVersion: v2
+    appVersion: 3.5.0
+    created: "2026-12-08T16:33:31.889551468Z"
+    description: locally hosted web application that allows you to perform various
+      operations on PDF files
+    digest: 53f5107f371380e8b25789bd79fa22bd9c0ad8baabb0409eec578e71c10c998c
+    home: https://github.com/Stirling-Tools/Stirling-PDF
+    keywords:
+    - stirling-pdf
+    - helm
+    - charts repo
+    maintainers:
+    - name: Stirling-Tools
+      url: https://github.com/Stirling-Tools/Stirling-PDF-chart
+    name: stirling-pdf-chart
+    sources:
+    - https://github.com/Stirling-Tools/Stirling-PDF-chart
+    urls:
+    - https://github.com/Stirling-Tools/Stirling-PDF-chart/releases/download/stirling-pdf-chart-4.1.0/stirling-pdf-chart-4.1.0.tgz
+    version: 4.1.0
+  - apiVersion: v2
     appVersion: 3.2.0
     created: "2026-10-21T13:06:30.348513619Z"
     description: locally hosted web application that allows you to perform various
@@ -481,4 +501,4 @@ entries:
     urls:
     - https://github.com/Stirling-Tools/Stirling-PDF-chart/releases/download/stirling-pdf-chart-1.1.0/stirling-pdf-chart-1.1.0.tgz
     version: 1.1.0
-generated: "2026-10-21T13:06:30.348717683Z"
+generated: "2026-12-08T16:33:31.889651785Z"
