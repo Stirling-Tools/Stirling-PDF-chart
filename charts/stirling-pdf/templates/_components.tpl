@@ -205,5 +205,11 @@ A user `envs` entry with the same name replaces the generated one.
 {{- $pod := ternary .Values.securityContext dict (and (kindIs "map" .Values.securityContext) (.Values.securityContext.enabled | default false)) -}}
 {{- $ctr := .Values.containerSecurityContext | default dict -}}
 {{- $uid := $ctr.runAsUser | default $pod.runAsUser -}}
-{{- if or .Values.deployment.arbitraryUid $ctr.runAsNonRoot $pod.runAsNonRoot (and $uid (ne (int $uid) 0)) }}true{{ end -}}
+{{- if or (include "stirlingpdf.arbitraryUid" .) $ctr.runAsNonRoot $pod.runAsNonRoot (and $uid (ne (int $uid) 0)) }}true{{ end -}}
+{{- end }}
+
+{{/* "true" when the pod may run as a UID the image does not know; `auto` means OpenShift. */}}
+{{- define "stirlingpdf.arbitraryUid" -}}
+{{- $v := toString .Values.deployment.arbitraryUid -}}
+{{- if or (eq $v "true") (and (eq $v "auto") (.Capabilities.APIVersions.Has "security.openshift.io/v1")) }}true{{ end -}}
 {{- end }}

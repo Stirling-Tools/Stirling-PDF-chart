@@ -24,4 +24,8 @@ Add the following repo to use the chart:
 helm repo add stirling-pdf https://docs.stirlingpdf.com/Stirling-PDF-chart
 ```
 
+## OpenShift
+
+`deployment.arbitraryUid: auto` (the default) detects OpenShift and runs under its assigned UID: it drops `fsGroup: 1000` (not when set to `false`), adds a passwd entry and mounts writable `emptyDir`s over the image's data directories. Use `true` on other platforms that assign UIDs (with `securityContext.fsGroup: null` if they assign the group too), and pass `--api-versions security.openshift.io/v1` to `helm template`.
+
 {{ template "chart.valuesSection" . }}

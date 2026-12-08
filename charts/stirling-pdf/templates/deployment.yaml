@@ -50,14 +50,29 @@ spec:
       {{- if .Values.priorityClassName }}
       priorityClassName: "{{ .Values.priorityClassName }}"
       {{- end }}
+      {{- $arbitraryUid := include "stirlingpdf.arbitraryUid" . }}
       {{- if .Values.securityContext.enabled }}
+      {{- $podCtx := omit .Values.securityContext "enabled" }}
+      {{- /* OpenShift's SCC assigns its own fsGroup and rejects the default 1000 */}}
+      {{- if and $arbitraryUid (.Capabilities.APIVersions.Has "security.openshift.io/v1") (eq (toString $podCtx.fsGroup) "1000") }}{{ $podCtx = omit $podCtx "fsGroup" }}{{ end }}
       securityContext:
-        {{- toYaml (omit .Values.securityContext "enabled") | nindent 8 }}
+        {{- toYaml $podCtx | nindent 8 }}
       {{- end }}
       {{- $deps := include "stirlingpdf.dependencies" . }}
-      {{- $permissions := and (not .Values.securityContext.enabled) .Values.persistence.enabled }}
+      {{- $permissions := and (not .Values.securityContext.enabled) .Values.persistence.enabled .Values.securityContext.fsGroup (not $arbitraryUid) }}
       {{- $waitFor := and .Values.waitForDependencies.enabled $deps }}
       {{- $nonRoot := include "stirlingpdf.nonRoot" . }}
+      {{- /* A user mount or volume at the same path or name replaces the chart's own */}}
+      {{- $userPaths := list }}
+      {{- range .Values.deployment.extraVolumeMounts }}{{ $userPaths = append $userPaths (trimSuffix "/" .mountPath) }}{{ end }}
+      {{- $userVolumes := list }}
+      {{- range .Values.deployment.extraVolumes }}{{ $userVolumes = append $userVolumes .name }}{{ end }}
+      {{- $uidDirs := dict }}
+      {{- if $arbitraryUid }}
+      {{- range $name, $path := dict "data-logs" "/logs" "data-customfiles" "/customFiles" "data-pipeline" "/pipeline" "data-storage" "/storage" "data-tmp" "/tmp/stirling-pdf" "data-home" "/home/stirlingpdfuser" }}
+      {{- if not (or (has $path $userPaths) (eq $path (trimSuffix "/" $.Values.persistence.path)) (has $name $userVolumes)) }}{{ $_ := set $uidDirs $name $path }}{{ end }}
+      {{- end }}
+      {{- end }}
       {{- if or $permissions $waitFor $nonRoot .Values.deployment.initContainers }}
       initContainers:
       {{- if $permissions }}
@@ -83,15 +98,15 @@ spec:
         - -c
         - |
           cp -rP /usr/local/bin/. /writable-bin/
-          {{- if .Values.deployment.arbitraryUid }}
+          {{- if $arbitraryUid }}
           cp /etc/passwd /writable-etc/passwd
           id -un >/dev/null 2>&1 || echo "stirling:x:$(id -u):$(id -g)::/home/stirlingpdfuser:/bin/bash" >> /writable-etc/passwd
           {{- end }}
         volumeMounts:
-        - name: usr-local-bin
+        - name: stirling-usr-local-bin
           mountPath: /writable-bin
-        {{- if .Values.deployment.arbitraryUid }}
-        - name: passwd
+        {{- if $arbitraryUid }}
+        - name: stirling-passwd
           mountPath: /writable-etc
         {{- end }}
       {{- end }}
@@ -192,24 +207,19 @@ spec:
 {{ toYaml . | indent 10 }}
       {{- end }}
         volumeMounts:
-{{- $userMountsPath := false }}
-{{- range .Values.deployment.extraVolumeMounts }}{{ if eq (trimSuffix "/" .mountPath) (trimSuffix "/" $.Values.persistence.path) }}{{ $userMountsPath = true }}{{ end }}{{ end }}
-{{- if not $userMountsPath }}
+{{- if not (has (trimSuffix "/" .Values.persistence.path) $userPaths) }}
         - name: storage-volume
           mountPath: {{ .Values.persistence.path }}
 {{- end }}
-{{- if $nonRoot }}
-        - name: usr-local-bin
+{{- if and $nonRoot (not (has "/usr/local/bin" $userPaths)) }}
+        - name: stirling-usr-local-bin
           mountPath: /usr/local/bin
 {{- end }}
-{{- if .Values.deployment.arbitraryUid }}
-        - {name: passwd, mountPath: /etc/passwd, subPath: passwd, readOnly: true}
-        - {name: data-logs, mountPath: /logs}
-        - {name: data-customfiles, mountPath: /customFiles}
-        - {name: data-pipeline, mountPath: /pipeline}
-        - {name: data-storage, mountPath: /storage}
-        - {name: data-tmp, mountPath: /tmp/stirling-pdf}
-        - {name: data-home, mountPath: /home/stirlingpdfuser}
+{{- if and $arbitraryUid (not (has "/etc/passwd" $userPaths)) }}
+        - {name: stirling-passwd, mountPath: /etc/passwd, subPath: passwd, readOnly: true}
+{{- end }}
+{{- range $name, $path := $uidDirs }}
+        - {name: {{ $name }}, mountPath: {{ $path }}}
 {{- end }}
 {{- if .Values.deployment.extraVolumeMounts }}
         {{- toYaml .Values.deployment.extraVolumeMounts | nindent 8 }}
@@ -254,12 +264,14 @@ spec:
         emptyDir: {}
       {{- end }}
       {{- if $nonRoot }}
-      - name: usr-local-bin
+      - name: stirling-usr-local-bin
         emptyDir: {}
       {{- end }}
-      {{- if .Values.deployment.arbitraryUid }}
-      {{- range list "passwd" "data-logs" "data-customfiles" "data-pipeline" "data-storage" "data-tmp" "data-home" }}
-      - name: {{ . }}
+      {{- if $arbitraryUid }}
+      - name: stirling-passwd
         emptyDir: {}
       {{- end }}
+      {{- range $name, $_ := $uidDirs }}
+      - name: {{ $name }}
+        emptyDir: {}
       {{- end }}
