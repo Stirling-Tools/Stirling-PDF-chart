@@ -24,17 +24,8 @@ Add the following repo to use the chart:
 helm repo add stirling-pdf https://docs.stirlingpdf.com/Stirling-PDF-chart
 ```
 
-## OpenShift and other arbitrary-UID platforms
+## OpenShift
 
-OpenShift's restricted SCC runs pods as a random UID in group 0 and assigns its own `fsGroup`.
-`deployment.arbitraryUid` defaults to `auto`, which detects OpenShift and then:
-
-- drops the default `securityContext.fsGroup: 1000` so the SCC can assign one,
-- adds a passwd entry for the assigned UID,
-- mounts writable `emptyDir`s over the image's data directories (`/logs`, `/customFiles`, `/pipeline`, `/storage`, `/tmp/stirling-pdf`, the home directory) and `/usr/local/bin`.
-
-Set it to `true` on other clusters that assign UIDs, or `false` to opt out. Outside OpenShift `true` keeps `fsGroup`; set `securityContext.fsGroup: null` if your platform assigns one. `helm template` cannot see the cluster's APIs, so pass `--api-versions security.openshift.io/v1` when rendering for OpenShift.
-
-Any path or volume name you provide yourself through `deployment.extraVolumeMounts` / `deployment.extraVolumes` replaces the chart's own (if you mount `/etc/passwd`, it must contain an entry for the assigned UID).
+`deployment.arbitraryUid: auto` (the default) detects OpenShift and runs under its assigned UID: it drops `fsGroup: 1000`, adds a passwd entry and mounts writable `emptyDir`s over the image's data directories. Use `true` on other platforms that assign UIDs (with `securityContext.fsGroup: null` if they assign the group too), and pass `--api-versions security.openshift.io/v1` to `helm template`.
 
 {{ template "chart.valuesSection" . }}

@@ -26,18 +26,9 @@ Add the following repo to use the chart:
 helm repo add stirling-pdf https://docs.stirlingpdf.com/Stirling-PDF-chart
 ```
 
-## OpenShift and other arbitrary-UID platforms
+## OpenShift
 
-OpenShift's restricted SCC runs pods as a random UID in group 0 and assigns its own `fsGroup`.
-`deployment.arbitraryUid` defaults to `auto`, which detects OpenShift and then:
-
-- drops the default `securityContext.fsGroup: 1000` so the SCC can assign one,
-- adds a passwd entry for the assigned UID,
-- mounts writable `emptyDir`s over the image's data directories (`/logs`, `/customFiles`, `/pipeline`, `/storage`, `/tmp/stirling-pdf`, the home directory) and `/usr/local/bin`.
-
-Set it to `true` on other clusters that assign UIDs, or `false` to opt out. Outside OpenShift `true` keeps `fsGroup`; set `securityContext.fsGroup: null` if your platform assigns one. `helm template` cannot see the cluster's APIs, so pass `--api-versions security.openshift.io/v1` when rendering for OpenShift.
-
-Any path or volume name you provide yourself through `deployment.extraVolumeMounts` / `deployment.extraVolumes` replaces the chart's own (if you mount `/etc/passwd`, it must contain an entry for the assigned UID).
+`deployment.arbitraryUid: auto` (the default) detects OpenShift and runs under its assigned UID: it drops `fsGroup: 1000`, adds a passwd entry and mounts writable `emptyDir`s over the image's data directories. Use `true` on other platforms that assign UIDs (with `securityContext.fsGroup: null` if they assign the group too), and pass `--api-versions security.openshift.io/v1` to `helm template`.
 
 ## Values
 
@@ -51,7 +42,7 @@ Any path or volume name you provide yourself through `deployment.extraVolumeMoun
 | commonLabels | object | `{}` | Labels to apply to all resources |
 | containerSecurityContext | object | `{}` | Container-level securityContext for the Stirling-PDF container |
 | deployment.annotations | object | `{}` | Stirling-pdf Deployment annotations |
-| deployment.arbitraryUid | string | `"auto"` | `true` when the pod runs as a user id the image does not know, such as OpenShift's random UIDs. Adds a passwd entry and writable data directories; on OpenShift it also drops the default fsGroup 1000. `auto` turns it on when the cluster serves the OpenShift `security.openshift.io/v1` API. |
+| deployment.arbitraryUid | string | `"auto"` | Run under a UID the image does not know (passwd entry + writable data dirs; on OpenShift also drops fsGroup 1000). `auto` enables it when the cluster serves `security.openshift.io/v1`. |
 | deployment.extraVolumeMounts | list | `[]` | Additional volumes to mount |
 | deployment.extraVolumes | list | `[]` | Additional volumes |
 | deployment.initContainers | list | `[]` | Extra init containers, run after the chart's own init containers |
@@ -131,7 +122,7 @@ Any path or volume name you provide yourself through `deployment.extraVolumeMoun
 | resources | object | `{}` | CPU and memory for the Stirling-PDF container. The image sizes the Java heap from the memory limit (55-70% of it), so always set a memory limit. |
 | rootPath | string | `"/"` | Rootpath for the application |
 | secret.labels | object | `{}` |  |
-| securityContext | object | `{"enabled":true,"fsGroup":1000}` | Pod-level securityContext. Every key except `enabled` is passed through as-is. fsGroup 1000 matches the image's user and makes persistent volumes writable. It is dropped automatically on OpenShift under `deployment.arbitraryUid`; elsewhere remove it with `fsGroup: null`. |
+| securityContext | object | `{"enabled":true,"fsGroup":1000}` | Pod-level securityContext, passed through except `enabled`. fsGroup 1000 matches the image's user; remove it with `fsGroup: null` (done automatically on OpenShift, see `deployment.arbitraryUid`). |
 | service.annotations | object | `{}` |  |
 | service.externalPort | int | `8080` |  |
 | service.externalTrafficPolicy | string | `"Local"` |  |

@@ -50,12 +50,15 @@ spec:
       {{- if .Values.priorityClassName }}
       priorityClassName: "{{ .Values.priorityClassName }}"
       {{- end }}
+      {{- $arbitraryUid := include "stirlingpdf.arbitraryUid" . }}
       {{- if .Values.securityContext.enabled }}
+      {{- $podCtx := omit .Values.securityContext "enabled" }}
+      {{- /* OpenShift's SCC assigns its own fsGroup and rejects the default 1000 */}}
+      {{- if and $arbitraryUid (.Capabilities.APIVersions.Has "security.openshift.io/v1") (eq (toString $podCtx.fsGroup) "1000") }}{{ $podCtx = omit $podCtx "fsGroup" }}{{ end }}
       securityContext:
-        {{- include "stirlingpdf.podSecurityContext" . | nindent 8 }}
+        {{- toYaml $podCtx | nindent 8 }}
       {{- end }}
       {{- $deps := include "stirlingpdf.dependencies" . }}
-      {{- $arbitraryUid := include "stirlingpdf.arbitraryUid" . }}
       {{- $permissions := and (not .Values.securityContext.enabled) .Values.persistence.enabled .Values.securityContext.fsGroup (not $arbitraryUid) }}
       {{- $waitFor := and .Values.waitForDependencies.enabled $deps }}
       {{- $nonRoot := include "stirlingpdf.nonRoot" . }}
@@ -64,11 +67,10 @@ spec:
       {{- range .Values.deployment.extraVolumeMounts }}{{ $userPaths = append $userPaths (trimSuffix "/" .mountPath) }}{{ end }}
       {{- $userVolumes := list }}
       {{- range .Values.deployment.extraVolumes }}{{ $userVolumes = append $userVolumes .name }}{{ end }}
-      {{- $taken := append $userPaths (trimSuffix "/" .Values.persistence.path) }}
       {{- $uidDirs := dict }}
       {{- if $arbitraryUid }}
-      {{- range $name, $path := include "stirlingpdf.arbitraryUidDirs" . | fromYaml }}
-      {{- if not (or (has $path $taken) (has $name $userVolumes)) }}{{ $_ := set $uidDirs $name $path }}{{ end }}
+      {{- range $name, $path := dict "data-logs" "/logs" "data-customfiles" "/customFiles" "data-pipeline" "/pipeline" "data-storage" "/storage" "data-tmp" "/tmp/stirling-pdf" "data-home" "/home/stirlingpdfuser" }}
+      {{- if not (or (has $path $userPaths) (eq $path (trimSuffix "/" $.Values.persistence.path)) (has $name $userVolumes)) }}{{ $_ := set $uidDirs $name $path }}{{ end }}
       {{- end }}
       {{- end }}
       {{- if or $permissions $waitFor $nonRoot .Values.deployment.initContainers }}

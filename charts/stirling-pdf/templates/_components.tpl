@@ -208,33 +208,8 @@ A user `envs` entry with the same name replaces the generated one.
 {{- if or (include "stirlingpdf.arbitraryUid" .) $ctr.runAsNonRoot $pod.runAsNonRoot (and $uid (ne (int $uid) 0)) }}true{{ end -}}
 {{- end }}
 
-{{/*
-"true" when the pod may run as a UID the image does not know. `auto` turns it on for OpenShift.
-*/}}
+{{/* "true" when the pod may run as a UID the image does not know; `auto` means OpenShift. */}}
 {{- define "stirlingpdf.arbitraryUid" -}}
 {{- $v := toString .Values.deployment.arbitraryUid -}}
 {{- if or (eq $v "true") (and (eq $v "auto") (.Capabilities.APIVersions.Has "security.openshift.io/v1")) }}true{{ end -}}
-{{- end }}
-
-{{/* Image directories that get a writable emptyDir under arbitrary UIDs, keyed by volume name. */}}
-{{- define "stirlingpdf.arbitraryUidDirs" -}}
-data-logs: /logs
-data-customfiles: /customFiles
-data-pipeline: /pipeline
-data-storage: /storage
-data-tmp: /tmp/stirling-pdf
-data-home: /home/stirlingpdfuser
-{{- end }}
-
-{{/*
-Pod securityContext. On OpenShift with arbitrary UIDs the default fsGroup 1000 is dropped so the
-SCC can assign its own; other clusters keep it, since nothing would replace it.
-*/}}
-{{- define "stirlingpdf.podSecurityContext" -}}
-{{- $ctx := omit .Values.securityContext "enabled" -}}
-{{- $openshift := .Capabilities.APIVersions.Has "security.openshift.io/v1" -}}
-{{- if and $openshift (include "stirlingpdf.arbitraryUid" .) (eq (toString $ctx.fsGroup) "1000") }}
-{{- $ctx = omit $ctx "fsGroup" -}}
-{{- end }}
-{{- toYaml $ctx -}}
 {{- end }}
