@@ -193,7 +193,7 @@ serviceAccount:
   annotations: {}
 
 # -- Pod-level securityContext, passed through except `enabled`. fsGroup 1000 matches the image's user;
-# remove it with `fsGroup: null` (done automatically on OpenShift, see `deployment.arbitraryUid`).
+# remove it with `fsGroup: null` (automatic on OpenShift when `deployment.arbitraryUid` is on).
 securityContext:
   enabled: true
   fsGroup: 1000

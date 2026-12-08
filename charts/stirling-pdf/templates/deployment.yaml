@@ -103,10 +103,10 @@ spec:
           id -un >/dev/null 2>&1 || echo "stirling:x:$(id -u):$(id -g)::/home/stirlingpdfuser:/bin/bash" >> /writable-etc/passwd
           {{- end }}
         volumeMounts:
-        - name: usr-local-bin
+        - name: stirling-usr-local-bin
           mountPath: /writable-bin
         {{- if $arbitraryUid }}
-        - name: passwd
+        - name: stirling-passwd
           mountPath: /writable-etc
         {{- end }}
       {{- end }}
@@ -212,11 +212,11 @@ spec:
           mountPath: {{ .Values.persistence.path }}
 {{- end }}
 {{- if and $nonRoot (not (has "/usr/local/bin" $userPaths)) }}
-        - name: usr-local-bin
+        - name: stirling-usr-local-bin
           mountPath: /usr/local/bin
 {{- end }}
 {{- if and $arbitraryUid (not (has "/etc/passwd" $userPaths)) }}
-        - {name: passwd, mountPath: /etc/passwd, subPath: passwd, readOnly: true}
+        - {name: stirling-passwd, mountPath: /etc/passwd, subPath: passwd, readOnly: true}
 {{- end }}
 {{- range $name, $path := $uidDirs }}
         - {name: {{ $name }}, mountPath: {{ $path }}}
@@ -264,11 +264,11 @@ spec:
         emptyDir: {}
       {{- end }}
       {{- if $nonRoot }}
-      - name: usr-local-bin
+      - name: stirling-usr-local-bin
         emptyDir: {}
       {{- end }}
       {{- if $arbitraryUid }}
-      - name: passwd
+      - name: stirling-passwd
         emptyDir: {}
       {{- end }}
       {{- range $name, $_ := $uidDirs }}

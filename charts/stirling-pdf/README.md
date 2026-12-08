@@ -28,7 +28,7 @@ helm repo add stirling-pdf https://docs.stirlingpdf.com/Stirling-PDF-chart
 
 ## OpenShift
 
-`deployment.arbitraryUid: auto` (the default) detects OpenShift and runs under its assigned UID: it drops `fsGroup: 1000`, adds a passwd entry and mounts writable `emptyDir`s over the image's data directories. Use `true` on other platforms that assign UIDs (with `securityContext.fsGroup: null` if they assign the group too), and pass `--api-versions security.openshift.io/v1` to `helm template`.
+`deployment.arbitraryUid: auto` (the default) detects OpenShift and runs under its assigned UID: it drops `fsGroup: 1000` (not when set to `false`), adds a passwd entry and mounts writable `emptyDir`s over the image's data directories. Use `true` on other platforms that assign UIDs (with `securityContext.fsGroup: null` if they assign the group too), and pass `--api-versions security.openshift.io/v1` to `helm template`.
 
 ## Values
 
@@ -122,7 +122,7 @@ helm repo add stirling-pdf https://docs.stirlingpdf.com/Stirling-PDF-chart
 | resources | object | `{}` | CPU and memory for the Stirling-PDF container. The image sizes the Java heap from the memory limit (55-70% of it), so always set a memory limit. |
 | rootPath | string | `"/"` | Rootpath for the application |
 | secret.labels | object | `{}` |  |
-| securityContext | object | `{"enabled":true,"fsGroup":1000}` | Pod-level securityContext, passed through except `enabled`. fsGroup 1000 matches the image's user; remove it with `fsGroup: null` (done automatically on OpenShift, see `deployment.arbitraryUid`). |
+| securityContext | object | `{"enabled":true,"fsGroup":1000}` | Pod-level securityContext, passed through except `enabled`. fsGroup 1000 matches the image's user; remove it with `fsGroup: null` (automatic on OpenShift when `deployment.arbitraryUid` is on). |
 | service.annotations | object | `{}` |  |
 | service.externalPort | int | `8080` |  |
 | service.externalTrafficPolicy | string | `"Local"` |  |
