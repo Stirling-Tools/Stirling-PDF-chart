@@ -52,10 +52,11 @@ spec:
       {{- end }}
       {{- if .Values.securityContext.enabled }}
       securityContext:
-        {{- toYaml (omit .Values.securityContext "enabled") | nindent 8 }}
+        {{- include "stirlingpdf.podSecurityContext" . | nindent 8 }}
       {{- end }}
       {{- $deps := include "stirlingpdf.dependencies" . }}
-      {{- $permissions := and (not .Values.securityContext.enabled) .Values.persistence.enabled }}
+      {{- $arbitraryUid := include "stirlingpdf.arbitraryUid" . }}
+      {{- $permissions := and (not .Values.securityContext.enabled) .Values.persistence.enabled .Values.securityContext.fsGroup (not $arbitraryUid) }}
       {{- $waitFor := and .Values.waitForDependencies.enabled $deps }}
       {{- $nonRoot := include "stirlingpdf.nonRoot" . }}
       {{- if or $permissions $waitFor $nonRoot .Values.deployment.initContainers }}
@@ -83,14 +84,14 @@ spec:
         - -c
         - |
           cp -rP /usr/local/bin/. /writable-bin/
-          {{- if .Values.deployment.arbitraryUid }}
+          {{- if $arbitraryUid }}
           cp /etc/passwd /writable-etc/passwd
           id -un >/dev/null 2>&1 || echo "stirling:x:$(id -u):$(id -g)::/home/stirlingpdfuser:/bin/bash" >> /writable-etc/passwd
           {{- end }}
         volumeMounts:
         - name: usr-local-bin
           mountPath: /writable-bin
-        {{- if .Values.deployment.arbitraryUid }}
+        {{- if $arbitraryUid }}
         - name: passwd
           mountPath: /writable-etc
         {{- end }}
@@ -193,7 +194,8 @@ spec:
       {{- end }}
         volumeMounts:
 {{- $userMountsPath := false }}
-{{- range .Values.deployment.extraVolumeMounts }}{{ if eq (trimSuffix "/" .mountPath) (trimSuffix "/" $.Values.persistence.path) }}{{ $userMountsPath = true }}{{ end }}{{ end }}
+{{- $userPaths := list }}
+{{- range .Values.deployment.extraVolumeMounts }}{{ $userPaths = append $userPaths (trimSuffix "/" .mountPath) }}{{ if eq (trimSuffix "/" .mountPath) (trimSuffix "/" $.Values.persistence.path) }}{{ $userMountsPath = true }}{{ end }}{{ end }}
 {{- if not $userMountsPath }}
         - name: storage-volume
           mountPath: {{ .Values.persistence.path }}
@@ -202,14 +204,14 @@ spec:
         - name: usr-local-bin
           mountPath: /usr/local/bin
 {{- end }}
-{{- if .Values.deployment.arbitraryUid }}
+{{- if $arbitraryUid }}
         - {name: passwd, mountPath: /etc/passwd, subPath: passwd, readOnly: true}
-        - {name: data-logs, mountPath: /logs}
-        - {name: data-customfiles, mountPath: /customFiles}
-        - {name: data-pipeline, mountPath: /pipeline}
-        - {name: data-storage, mountPath: /storage}
-        - {name: data-tmp, mountPath: /tmp/stirling-pdf}
-        - {name: data-home, mountPath: /home/stirlingpdfuser}
+{{- $taken := append $userPaths (trimSuffix "/" .Values.persistence.path) }}
+{{- range $name, $path := include "stirlingpdf.arbitraryUidDirs" . | fromYaml }}
+{{- if not (has $path $taken) }}
+        - {name: {{ $name }}, mountPath: {{ $path }}}
+{{- end }}
+{{- end }}
 {{- end }}
 {{- if .Values.deployment.extraVolumeMounts }}
         {{- toYaml .Values.deployment.extraVolumeMounts | nindent 8 }}
@@ -257,9 +259,11 @@ spec:
       - name: usr-local-bin
         emptyDir: {}
       {{- end }}
-      {{- if .Values.deployment.arbitraryUid }}
-      {{- range list "passwd" "data-logs" "data-customfiles" "data-pipeline" "data-storage" "data-tmp" "data-home" }}
-      - name: {{ . }}
+      {{- if $arbitraryUid }}
+      - name: passwd
+        emptyDir: {}
+      {{- range $name, $_ := include "stirlingpdf.arbitraryUidDirs" . | fromYaml }}
+      - name: {{ $name }}
         emptyDir: {}
       {{- end }}
       {{- end }}

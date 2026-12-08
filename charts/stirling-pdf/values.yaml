@@ -91,9 +91,10 @@ deployment:
   preStopSleepSeconds: 10
   # -- Time allowed for a graceful shutdown (preStop sleep plus the app draining in-flight requests)
   terminationGracePeriodSeconds: 60
-  # -- Set to true when the pod runs as a user id the image does not know, for example OpenShift's
-  # random UIDs. Adds a passwd entry for that id and writable copies of the image's data directories.
-  arbitraryUid: false
+  # -- `true` when the pod runs as a user id the image does not know, such as OpenShift's random UIDs.
+  # Adds a passwd entry, writable data directories and drops the default fsGroup 1000.
+  # `auto` turns it on when the cluster serves the OpenShift `security.openshift.io/v1` API.
+  arbitraryUid: auto
 
 # -- Pod annotations
 # -- ref: https://kubernetes.io/docs/concepts/overview/working-with-objects/annotations/
@@ -193,10 +194,8 @@ serviceAccount:
   annotations: {}
 
 # -- Pod-level securityContext. Every key except `enabled` is passed through as-is.
-# UID/GID 1000 is the default user "stirling-pdf" used in
-# the container image starting in v0.8.0 and above. This
-# is required for local persistent storage. If your cluster
-# does not allow this, try setting securityContext: {}
+# fsGroup 1000 matches the image's user and makes persistent volumes writable. It is dropped
+# automatically under `deployment.arbitraryUid`; elsewhere remove it with `fsGroup: null`.
 securityContext:
   enabled: true
   fsGroup: 1000

@@ -205,5 +205,35 @@ A user `envs` entry with the same name replaces the generated one.
 {{- $pod := ternary .Values.securityContext dict (and (kindIs "map" .Values.securityContext) (.Values.securityContext.enabled | default false)) -}}
 {{- $ctr := .Values.containerSecurityContext | default dict -}}
 {{- $uid := $ctr.runAsUser | default $pod.runAsUser -}}
-{{- if or .Values.deployment.arbitraryUid $ctr.runAsNonRoot $pod.runAsNonRoot (and $uid (ne (int $uid) 0)) }}true{{ end -}}
+{{- if or (include "stirlingpdf.arbitraryUid" .) $ctr.runAsNonRoot $pod.runAsNonRoot (and $uid (ne (int $uid) 0)) }}true{{ end -}}
+{{- end }}
+
+{{/*
+"true" when the pod may run as a UID the image does not know. `auto` turns it on for OpenShift.
+*/}}
+{{- define "stirlingpdf.arbitraryUid" -}}
+{{- $v := toString .Values.deployment.arbitraryUid -}}
+{{- if or (eq $v "true") (and (eq $v "auto") (.Capabilities.APIVersions.Has "security.openshift.io/v1")) }}true{{ end -}}
+{{- end }}
+
+{{/* Image directories that get a writable emptyDir under arbitrary UIDs, keyed by volume name. */}}
+{{- define "stirlingpdf.arbitraryUidDirs" -}}
+data-logs: /logs
+data-customfiles: /customFiles
+data-pipeline: /pipeline
+data-storage: /storage
+data-tmp: /tmp/stirling-pdf
+data-home: /home/stirlingpdfuser
+{{- end }}
+
+{{/*
+Pod securityContext. With arbitrary UIDs the image's default fsGroup 1000 is dropped so the
+platform (e.g. OpenShift's restricted SCC) can assign its own.
+*/}}
+{{- define "stirlingpdf.podSecurityContext" -}}
+{{- $ctx := omit .Values.securityContext "enabled" -}}
+{{- if and (include "stirlingpdf.arbitraryUid" .) (eq (toString $ctx.fsGroup) "1000") }}
+{{- $ctx = omit $ctx "fsGroup" -}}
+{{- end }}
+{{- toYaml $ctx -}}
 {{- end }}

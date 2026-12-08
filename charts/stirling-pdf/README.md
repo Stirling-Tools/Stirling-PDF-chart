@@ -1,6 +1,6 @@
 # stirling-pdf-chart
 
-![Version: 4.0.0](https://img.shields.io/badge/Version-4.0.0-informational?style=flat-square) ![AppVersion: 3.2.0](https://img.shields.io/badge/AppVersion-3.2.0-informational?style=flat-square)
+![Version: 4.1.0](https://img.shields.io/badge/Version-4.1.0-informational?style=flat-square) ![AppVersion: 3.5.0](https://img.shields.io/badge/AppVersion-3.5.0-informational?style=flat-square)
 
 locally hosted web application that allows you to perform various operations on PDF files
 
@@ -26,6 +26,17 @@ Add the following repo to use the chart:
 helm repo add stirling-pdf https://docs.stirlingpdf.com/Stirling-PDF-chart
 ```
 
+## OpenShift and other arbitrary-UID platforms
+
+OpenShift's restricted SCC runs pods as a random UID in group 0 and assigns its own `fsGroup`.
+`deployment.arbitraryUid` defaults to `auto`, which detects OpenShift and then:
+
+- drops the default `securityContext.fsGroup: 1000` so the SCC can assign one,
+- adds a passwd entry for the assigned UID,
+- mounts writable `emptyDir`s over the image's data directories (`/logs`, `/customFiles`, `/pipeline`, `/storage`, `/tmp/stirling-pdf`, the home directory) and `/usr/local/bin`.
+
+Set it to `true` on other clusters that assign UIDs (or when rendering with `helm template`, which cannot see the cluster's APIs), or `false` to opt out. Any directory you mount yourself through `deployment.extraVolumeMounts` is left alone.
+
 ## Values
 
 | Key | Type | Default | Description |
@@ -38,7 +49,7 @@ helm repo add stirling-pdf https://docs.stirlingpdf.com/Stirling-PDF-chart
 | commonLabels | object | `{}` | Labels to apply to all resources |
 | containerSecurityContext | object | `{}` | Container-level securityContext for the Stirling-PDF container |
 | deployment.annotations | object | `{}` | Stirling-pdf Deployment annotations |
-| deployment.arbitraryUid | bool | `false` | Set to true when the pod runs as a user id the image does not know, for example OpenShift's random UIDs. Adds a passwd entry for that id and writable copies of the image's data directories. |
+| deployment.arbitraryUid | string | `"auto"` | `true` when the pod runs as a user id the image does not know, such as OpenShift's random UIDs. Adds a passwd entry, writable data directories and drops the default fsGroup 1000. `auto` turns it on when the cluster serves the OpenShift `security.openshift.io/v1` API. |
 | deployment.extraVolumeMounts | list | `[]` | Additional volumes to mount |
 | deployment.extraVolumes | list | `[]` | Additional volumes |
 | deployment.initContainers | list | `[]` | Extra init containers, run after the chart's own init containers |
@@ -118,7 +129,7 @@ helm repo add stirling-pdf https://docs.stirlingpdf.com/Stirling-PDF-chart
 | resources | object | `{}` | CPU and memory for the Stirling-PDF container. The image sizes the Java heap from the memory limit (55-70% of it), so always set a memory limit. |
 | rootPath | string | `"/"` | Rootpath for the application |
 | secret.labels | object | `{}` |  |
-| securityContext | object | `{"enabled":true,"fsGroup":1000}` | Pod-level securityContext. Every key except `enabled` is passed through as-is. UID/GID 1000 is the default user "stirling-pdf" used in the container image starting in v0.8.0 and above. This is required for local persistent storage. If your cluster does not allow this, try setting securityContext: {} |
+| securityContext | object | `{"enabled":true,"fsGroup":1000}` | Pod-level securityContext. Every key except `enabled` is passed through as-is. fsGroup 1000 matches the image's user and makes persistent volumes writable. It is dropped automatically under `deployment.arbitraryUid`; elsewhere remove it with `fsGroup: null`. |
 | service.annotations | object | `{}` |  |
 | service.externalPort | int | `8080` |  |
 | service.externalTrafficPolicy | string | `"Local"` |  |

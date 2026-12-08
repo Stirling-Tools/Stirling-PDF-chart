@@ -24,4 +24,15 @@ Add the following repo to use the chart:
 helm repo add stirling-pdf https://docs.stirlingpdf.com/Stirling-PDF-chart
 ```
 
+## OpenShift and other arbitrary-UID platforms
+
+OpenShift's restricted SCC runs pods as a random UID in group 0 and assigns its own `fsGroup`.
+`deployment.arbitraryUid` defaults to `auto`, which detects OpenShift and then:
+
+- drops the default `securityContext.fsGroup: 1000` so the SCC can assign one,
+- adds a passwd entry for the assigned UID,
+- mounts writable `emptyDir`s over the image's data directories (`/logs`, `/customFiles`, `/pipeline`, `/storage`, `/tmp/stirling-pdf`, the home directory) and `/usr/local/bin`.
+
+Set it to `true` on other clusters that assign UIDs (or when rendering with `helm template`, which cannot see the cluster's APIs), or `false` to opt out. Any directory you mount yourself through `deployment.extraVolumeMounts` is left alone.
+
 {{ template "chart.valuesSection" . }}
