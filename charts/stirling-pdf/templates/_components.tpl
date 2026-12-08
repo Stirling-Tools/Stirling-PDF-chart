@@ -227,12 +227,13 @@ data-home: /home/stirlingpdfuser
 {{- end }}
 
 {{/*
-Pod securityContext. With arbitrary UIDs the image's default fsGroup 1000 is dropped so the
-platform (e.g. OpenShift's restricted SCC) can assign its own.
+Pod securityContext. On OpenShift with arbitrary UIDs the default fsGroup 1000 is dropped so the
+SCC can assign its own; other clusters keep it, since nothing would replace it.
 */}}
 {{- define "stirlingpdf.podSecurityContext" -}}
 {{- $ctx := omit .Values.securityContext "enabled" -}}
-{{- if and (include "stirlingpdf.arbitraryUid" .) (eq (toString $ctx.fsGroup) "1000") }}
+{{- $openshift := .Capabilities.APIVersions.Has "security.openshift.io/v1" -}}
+{{- if and $openshift (include "stirlingpdf.arbitraryUid" .) (eq (toString $ctx.fsGroup) "1000") }}
 {{- $ctx = omit $ctx "fsGroup" -}}
 {{- end }}
 {{- toYaml $ctx -}}

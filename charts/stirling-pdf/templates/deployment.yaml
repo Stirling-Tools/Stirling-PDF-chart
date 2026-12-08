@@ -59,6 +59,18 @@ spec:
       {{- $permissions := and (not .Values.securityContext.enabled) .Values.persistence.enabled .Values.securityContext.fsGroup (not $arbitraryUid) }}
       {{- $waitFor := and .Values.waitForDependencies.enabled $deps }}
       {{- $nonRoot := include "stirlingpdf.nonRoot" . }}
+      {{- /* A user mount or volume at the same path or name replaces the chart's own */}}
+      {{- $userPaths := list }}
+      {{- range .Values.deployment.extraVolumeMounts }}{{ $userPaths = append $userPaths (trimSuffix "/" .mountPath) }}{{ end }}
+      {{- $userVolumes := list }}
+      {{- range .Values.deployment.extraVolumes }}{{ $userVolumes = append $userVolumes .name }}{{ end }}
+      {{- $taken := append $userPaths (trimSuffix "/" .Values.persistence.path) }}
+      {{- $uidDirs := dict }}
+      {{- if $arbitraryUid }}
+      {{- range $name, $path := include "stirlingpdf.arbitraryUidDirs" . | fromYaml }}
+      {{- if not (or (has $path $taken) (has $name $userVolumes)) }}{{ $_ := set $uidDirs $name $path }}{{ end }}
+      {{- end }}
+      {{- end }}
       {{- if or $permissions $waitFor $nonRoot .Values.deployment.initContainers }}
       initContainers:
       {{- if $permissions }}
@@ -193,25 +205,19 @@ spec:
 {{ toYaml . | indent 10 }}
       {{- end }}
         volumeMounts:
-{{- $userMountsPath := false }}
-{{- $userPaths := list }}
-{{- range .Values.deployment.extraVolumeMounts }}{{ $userPaths = append $userPaths (trimSuffix "/" .mountPath) }}{{ if eq (trimSuffix "/" .mountPath) (trimSuffix "/" $.Values.persistence.path) }}{{ $userMountsPath = true }}{{ end }}{{ end }}
-{{- if not $userMountsPath }}
+{{- if not (has (trimSuffix "/" .Values.persistence.path) $userPaths) }}
         - name: storage-volume
           mountPath: {{ .Values.persistence.path }}
 {{- end }}
-{{- if $nonRoot }}
+{{- if and $nonRoot (not (has "/usr/local/bin" $userPaths)) }}
         - name: usr-local-bin
           mountPath: /usr/local/bin
 {{- end }}
-{{- if $arbitraryUid }}
+{{- if and $arbitraryUid (not (has "/etc/passwd" $userPaths)) }}
         - {name: passwd, mountPath: /etc/passwd, subPath: passwd, readOnly: true}
-{{- $taken := append $userPaths (trimSuffix "/" .Values.persistence.path) }}
-{{- range $name, $path := include "stirlingpdf.arbitraryUidDirs" . | fromYaml }}
-{{- if not (has $path $taken) }}
+{{- end }}
+{{- range $name, $path := $uidDirs }}
         - {name: {{ $name }}, mountPath: {{ $path }}}
-{{- end }}
-{{- end }}
 {{- end }}
 {{- if .Values.deployment.extraVolumeMounts }}
         {{- toYaml .Values.deployment.extraVolumeMounts | nindent 8 }}
@@ -262,8 +268,8 @@ spec:
       {{- if $arbitraryUid }}
       - name: passwd
         emptyDir: {}
-      {{- range $name, $_ := include "stirlingpdf.arbitraryUidDirs" . | fromYaml }}
+      {{- end }}
+      {{- range $name, $_ := $uidDirs }}
       - name: {{ $name }}
         emptyDir: {}
-      {{- end }}
       {{- end }}

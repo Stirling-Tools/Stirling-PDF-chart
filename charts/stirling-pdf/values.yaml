@@ -92,7 +92,7 @@ deployment:
   # -- Time allowed for a graceful shutdown (preStop sleep plus the app draining in-flight requests)
   terminationGracePeriodSeconds: 60
   # -- `true` when the pod runs as a user id the image does not know, such as OpenShift's random UIDs.
-  # Adds a passwd entry, writable data directories and drops the default fsGroup 1000.
+  # Adds a passwd entry and writable data directories; on OpenShift it also drops the default fsGroup 1000.
   # `auto` turns it on when the cluster serves the OpenShift `security.openshift.io/v1` API.
   arbitraryUid: auto
 
@@ -195,7 +195,7 @@ serviceAccount:
 
 # -- Pod-level securityContext. Every key except `enabled` is passed through as-is.
 # fsGroup 1000 matches the image's user and makes persistent volumes writable. It is dropped
-# automatically under `deployment.arbitraryUid`; elsewhere remove it with `fsGroup: null`.
+# automatically on OpenShift under `deployment.arbitraryUid`; elsewhere remove it with `fsGroup: null`.
 securityContext:
   enabled: true
   fsGroup: 1000

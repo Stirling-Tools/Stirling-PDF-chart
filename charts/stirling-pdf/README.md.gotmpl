@@ -33,6 +33,8 @@ OpenShift's restricted SCC runs pods as a random UID in group 0 and assigns its 
 - adds a passwd entry for the assigned UID,
 - mounts writable `emptyDir`s over the image's data directories (`/logs`, `/customFiles`, `/pipeline`, `/storage`, `/tmp/stirling-pdf`, the home directory) and `/usr/local/bin`.
 
-Set it to `true` on other clusters that assign UIDs (or when rendering with `helm template`, which cannot see the cluster's APIs), or `false` to opt out. Any directory you mount yourself through `deployment.extraVolumeMounts` is left alone.
+Set it to `true` on other clusters that assign UIDs, or `false` to opt out. Outside OpenShift `true` keeps `fsGroup`; set `securityContext.fsGroup: null` if your platform assigns one. `helm template` cannot see the cluster's APIs, so pass `--api-versions security.openshift.io/v1` when rendering for OpenShift.
+
+Any path or volume name you provide yourself through `deployment.extraVolumeMounts` / `deployment.extraVolumes` replaces the chart's own (if you mount `/etc/passwd`, it must contain an entry for the assigned UID).
 
 {{ template "chart.valuesSection" . }}
