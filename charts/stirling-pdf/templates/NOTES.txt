@@ -57,5 +57,5 @@ processing requests return HTTP 402 until a Server or Enterprise licence is adde
 {{- end }}
 {{- if not (and .Values.resources .Values.resources.limits .Values.resources.limits.memory) }}
 
-TIP: set resources.limits.memory (2Gi or more). Without a limit the Java heap is sized from the node's memory.
+TIP: set resources.limits.memory (4Gi or more). Without a limit the Java heap is sized from the node's memory.
 {{- end }}

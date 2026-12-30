@@ -1,0 +1,65 @@
+# Scales from 2 to 8 pods, survives losing a machine and runs the AI engine.
+# Needs the Secrets from multi-node.yaml, a metrics server, and PostgreSQL with max_connections of 150 or more
+# (10 for each pod, plus those a rolling update adds).
+# kubectl create secret generic stirling-ai --from-literal=STIRLING_ENGINE_SHARED_SECRET=$(openssl rand -hex 32) \
+#   --from-literal=ANTHROPIC_API_KEY=<key> --from-literal=VOYAGE_API_KEY=<key>
+# helm install stirling-pdf stirling-pdf/stirling-pdf-chart -f enterprise.yaml
+
+autoscaling:
+  enabled: true
+  minReplicas: 2
+  maxReplicas: 8
+  targetCPUUtilizationPercentage: 70
+
+podDisruptionBudget:
+  enabled: true
+
+# Change `stirling-pdf` to your release name
+topologySpreadConstraints:
+- maxSkew: 1
+  topologyKey: kubernetes.io/hostname
+  whenUnsatisfiable: ScheduleAnyway
+  labelSelector:
+    matchLabels:
+      app.kubernetes.io/name: stirling-pdf-chart
+      app.kubernetes.io/instance: stirling-pdf
+
+cluster:
+  enabled: true
+
+premium:
+  enabled: true
+  existingSecret: stirling-licence
+
+externalDatabase:
+  host: postgres.example.internal
+  existingSecret: stirling-db
+
+externalValkey:
+  mode: sentinel
+  sentinelMaster: mymaster
+  nodes:
+  - sentinel-0.example.internal:26379
+  - sentinel-1.example.internal:26379
+  - sentinel-2.example.internal:26379
+
+externalS3:
+  bucket: stirling-pdf
+  region: us-east-1
+  existingSecret: stirling-s3
+
+engine:
+  enabled: true
+  existingSecret: stirling-ai
+
+# A replaced pod finishes its running jobs for up to 2 minutes
+deployment:
+  preStopSleepSeconds: 120
+  terminationGracePeriodSeconds: 180
+
+resources:
+  requests:
+    cpu: "2"
+    memory: 6Gi
+  limits:
+    memory: 6Gi

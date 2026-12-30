@@ -27,7 +27,17 @@ The given value, else the one in the live Secret, else a new one, so secrets sur
 {{- end }}
 
 {{- define "stirlingpdf.valkey.enabled" -}}
-{{- if .Values.externalValkey.host }}true{{ end -}}
+{{- if include "stirlingpdf.valkey.nodes" . }}true{{ end -}}
+{{- end }}
+
+{{/* host:port of the Valkey server, or of its sentinels or cluster seed nodes, comma separated */}}
+{{- define "stirlingpdf.valkey.nodes" -}}
+{{- $k := .Values.externalValkey -}}
+{{- if ne $k.mode "standalone" -}}
+{{- join "," $k.nodes -}}
+{{- else if $k.host -}}
+{{- printf "%s:%v" $k.host $k.port -}}
+{{- end -}}
 {{- end }}
 
 {{- define "stirlingpdf.s3.enabled" -}}
@@ -56,15 +66,15 @@ The given value, else the one in the live Secret, else a new one, so secrets sur
 {{- if and $v.externalS3.accessKey (not $v.externalS3.existingSecret) }}true{{ end -}}
 {{- end }}
 
-{{/* host:port pairs the app waits for before starting */}}
+{{/* What the app waits for before starting, each a host:port or a comma-separated list where any one will do */}}
 {{- define "stirlingpdf.dependencies" -}}
 {{- $deps := list -}}
 {{- if .Values.externalDatabase.host -}}
 {{- $deps = append $deps (printf "%s:%v" .Values.externalDatabase.host .Values.externalDatabase.port) -}}
 {{- end -}}
 {{- if .Values.cluster.enabled -}}
-{{- if .Values.externalValkey.host -}}
-{{- $deps = append $deps (printf "%s:%v" .Values.externalValkey.host .Values.externalValkey.port) -}}
+{{- with include "stirlingpdf.valkey.nodes" . -}}
+{{- $deps = append $deps . -}}
 {{- end -}}
 {{- end -}}
 {{- join " " $deps -}}
@@ -164,6 +174,23 @@ A user `envs` entry with the same name replaces the generated one.
       key: {{ ternary $v.externalS3.existingSecretSecretKeyKey "s3-secret-key" (not (empty $v.externalS3.existingSecret)) }}
 {{- end }}
 {{- end }}
+{{- if $v.serviceMonitor.enabled }}
+- name: MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE
+  value: health,info,prometheus
+- name: MANAGEMENT_PROMETHEUS_METRICS_EXPORT_ENABLED
+  value: "true"
+{{- end }}
+{{- if $v.engine.enabled }}
+- name: AIENGINE_ENABLED
+  value: "true"
+- name: AIENGINE_URL
+  value: http://{{ include "stirlingpdf.engineName" . }}:5001
+- name: STIRLING_ENGINE_SHARED_SECRET
+  valueFrom:
+    secretKeyRef:
+      name: {{ $v.engine.existingSecret }}
+      key: STIRLING_ENGINE_SHARED_SECRET
+{{- end }}
 {{- if $v.cluster.enabled }}
 - name: CLUSTER_ENABLED
   value: "true"
@@ -181,8 +208,24 @@ A user `envs` entry with the same name replaces the generated one.
   valueFrom:
     fieldRef:
       fieldPath: metadata.name
+- name: CLUSTER_VALKEY_MODE
+  value: {{ $v.externalValkey.mode }}
+{{- if eq $v.externalValkey.mode "standalone" }}
 - name: CLUSTER_VALKEY_URL
-  value: {{ printf "%s://%s:%v/%v" (ternary "rediss" "redis" $v.externalValkey.tls) $v.externalValkey.host $v.externalValkey.port $v.externalValkey.database | quote }}
+  value: {{ printf "%s://%s/%v" (ternary "rediss" "redis" $v.externalValkey.tls) (include "stirlingpdf.valkey.nodes" .) $v.externalValkey.database | quote }}
+{{- else }}
+- name: CLUSTER_VALKEY_TLS_ENABLED
+  value: {{ $v.externalValkey.tls | quote }}
+{{- end }}
+{{- if eq $v.externalValkey.mode "sentinel" }}
+- name: CLUSTER_VALKEY_SENTINEL_MASTER
+  value: {{ $v.externalValkey.sentinelMaster | quote }}
+- name: CLUSTER_VALKEY_SENTINEL_NODES
+  value: {{ include "stirlingpdf.valkey.nodes" . | quote }}
+{{- else if eq $v.externalValkey.mode "cluster" }}
+- name: CLUSTER_VALKEY_NODES
+  value: {{ include "stirlingpdf.valkey.nodes" . | quote }}
+{{- end }}
 {{- if $v.externalValkey.username }}
 - name: CLUSTER_VALKEY_USERNAME
   value: {{ $v.externalValkey.username | quote }}
@@ -197,19 +240,38 @@ A user `envs` entry with the same name replaces the generated one.
 {{- end }}
 {{- end }}
 
+{{/* Changes with the credentials held in values, so pods restart to pick up a new one */}}
+{{- define "stirlingpdf.credentialsChecksum" -}}
+{{- $v := .Values -}}
+{{- $given := list $v.premium.key $v.externalDatabase.password $v.externalValkey.password $v.externalS3.accessKey $v.externalS3.secretKey $v.sharedKeys.credentialEncryptionKey $v.sharedKeys.automaticallyGeneratedKey $v.sharedKeys.automaticallyGeneratedUuid -}}
+{{- if compact $given }}{{ $given | toJson | sha256sum }}{{ end -}}
+{{- end }}
+
+{{- define "stirlingpdf.metricsPath" -}}
+{{- .Values.serviceMonitor.metricsPath | default (printf "%s/actuator/prometheus" (.Values.rootPath | default "/" | trimSuffix "/")) -}}
+{{- end }}
+
+{{- define "stirlingpdf.engineName" -}}
+{{- printf "%s-engine" (include "stirlingpdf.fullname" . | trunc 56 | trimSuffix "-") -}}
+{{- end }}
+
 {{/*
 "true" when the app container runs as a non-root user. The 3.x image links helper scripts into
 /usr/local/bin at startup, which only root can write, so the chart gives that path a writable copy.
 */}}
 {{- define "stirlingpdf.nonRoot" -}}
+{{- if or (include "stirlingpdf.arbitraryUid" .) (include "stirlingpdf.nonRootContext" .) }}true{{ end -}}
+{{- end }}
+
+{{- define "stirlingpdf.nonRootContext" -}}
 {{- $pod := ternary .Values.securityContext dict (and (kindIs "map" .Values.securityContext) (.Values.securityContext.enabled | default false)) -}}
 {{- $ctr := .Values.containerSecurityContext | default dict -}}
 {{- $uid := $ctr.runAsUser | default $pod.runAsUser -}}
-{{- if or (include "stirlingpdf.arbitraryUid" .) $ctr.runAsNonRoot $pod.runAsNonRoot (and $uid (ne (int $uid) 0)) }}true{{ end -}}
+{{- if or $ctr.runAsNonRoot $pod.runAsNonRoot (and $uid (ne (int $uid) 0)) }}true{{ end -}}
 {{- end }}
 
-{{/* "true" when the pod may run as a UID the image does not know; `auto` means OpenShift. */}}
+{{/* "true" when the pod may run as a UID the image does not know; `auto` means OpenShift or a non-root securityContext. */}}
 {{- define "stirlingpdf.arbitraryUid" -}}
 {{- $v := toString .Values.deployment.arbitraryUid -}}
-{{- if or (eq $v "true") (and (eq $v "auto") (.Capabilities.APIVersions.Has "security.openshift.io/v1")) }}true{{ end -}}
+{{- if or (eq $v "true") (and (eq $v "auto") (or (.Capabilities.APIVersions.Has "security.openshift.io/v1") (include "stirlingpdf.nonRootContext" .))) }}true{{ end -}}
 {{- end }}

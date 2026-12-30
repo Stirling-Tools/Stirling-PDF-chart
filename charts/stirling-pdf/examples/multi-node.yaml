@@ -25,9 +25,14 @@ externalS3:
   region: us-east-1
   existingSecret: stirling-s3
 
+# A replaced pod finishes its running jobs for up to 2 minutes
+deployment:
+  preStopSleepSeconds: 120
+  terminationGracePeriodSeconds: 180
+
 resources:
   requests:
     cpu: "1"
-    memory: 2Gi
+    memory: 4Gi
   limits:
-    memory: 2Gi
+    memory: 4Gi

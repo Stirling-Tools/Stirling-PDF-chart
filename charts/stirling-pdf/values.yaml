@@ -87,12 +87,12 @@ deployment:
   # -- Extra init containers, run after the chart's own init containers
   initContainers: []
   # -- Seconds a terminating pod keeps receiving no new traffic before the app is stopped.
-  # Gives Services and ingress controllers time to drop the pod, so rolling updates do not fail requests.
+  # Running jobs stop with the app, so with 2 or more pods raise it (and the grace period) above your longest job.
   preStopSleepSeconds: 10
   # -- Time allowed for a graceful shutdown (preStop sleep plus the app draining in-flight requests)
   terminationGracePeriodSeconds: 60
   # -- Run under a UID the image does not know (passwd entry + writable data dirs; on OpenShift also drops fsGroup 1000).
-  # `auto` enables it when the cluster serves `security.openshift.io/v1`.
+  # `auto` enables it on OpenShift (`security.openshift.io/v1`) and when a securityContext asks for a non-root user.
   arbitraryUid: auto
 
 # -- Pod annotations
@@ -137,11 +137,14 @@ service:
   annotations: {}
   labels: {}
 
+# -- Needs a Team or Enterprise licence. While login is on the app asks for an `X-API-KEY` header, which a
+# ServiceMonitor cannot send, so then scrape the metrics path with your own Prometheus job instead.
 serviceMonitor:
   enabled: false
   # namespace: prometheus
   labels: {}
-  metricsPath: "/metrics"
+  # -- Left empty, `/actuator/prometheus` under `rootPath`
+  metricsPath: ""
   # timeout: 60
   # interval: 60
 
@@ -152,7 +155,7 @@ resources: {}
 #    memory: 4Gi
 #  requests:
 #    cpu: 500m
-#    memory: 2Gi
+#    memory: 4Gi
 
 probes:
   # Startup probe: liveness and readiness only start once this passes, so a slow boot is never
@@ -166,22 +169,23 @@ probes:
     failureThreshold: 60
   # -- Left empty, the startup probe uses `livenessHttpGetConfig`
   startupHttpGetConfig: {}
+  # A pod busy with large files answers slowly, so liveness and readiness are given time
   liveness:
     enabled: true
     initialDelaySeconds: 5
-    periodSeconds: 10
-    timeoutSeconds: 5
+    periodSeconds: 15
+    timeoutSeconds: 10
     successThreshold: 1
-    failureThreshold: 3
+    failureThreshold: 6
   livenessHttpGetConfig:
     scheme: HTTP
   readiness:
     enabled: true
     initialDelaySeconds: 5
     periodSeconds: 10
-    timeoutSeconds: 5
+    timeoutSeconds: 10
     successThreshold: 1
-    failureThreshold: 3
+    failureThreshold: 6
   readinessHttpGetConfig:
     scheme: HTTP
 
@@ -357,7 +361,14 @@ waitForDependencies:
   enabled: true
   resources: {}
 
-# -- Your PostgreSQL server, used when `host` or `jdbcUrl` is set
+# -- Certificates of a private CA to trust for PostgreSQL, Valkey, S3 and single sign-on.
+# Every `.crt` and `.pem` file in the Secret or ConfigMap is added to the ones Java already trusts.
+trustedCertificates:
+  existingSecret: ""
+  existingConfigMap: ""
+
+# -- Your PostgreSQL server, used when `host` or `jdbcUrl` is set. Each pod opens up to 10
+# connections, so allow 10 x (the most pods you run, plus those a rolling update adds).
 externalDatabase:
   host: ""
   port: 5432
@@ -367,15 +378,22 @@ externalDatabase:
   password: ""
   existingSecret: ""
   existingSecretPasswordKey: password
-  # -- Full JDBC URL, overrides host/port/database (e.g. to add `?sslmode=require`)
+  # -- Full JDBC URL, overrides host/port/database (e.g. to add `?sslmode=require`). For a private CA, use
+  # `trustedCertificates` with `?sslmode=verify-full&sslfactory=org.postgresql.ssl.DefaultJavaSSLFactory`.
   jdbcUrl: ""
 
-# -- Your Valkey or Redis server (standalone), used in cluster mode.
+# -- Your Valkey or Redis server, used in cluster mode.
 # It must run with `maxmemory-policy noeviction`.
 externalValkey:
+  # -- `standalone` (uses `host` and `port`), `sentinel` or `cluster` (both use `nodes`)
+  mode: standalone
+  # -- Sentinels, or cluster seed nodes, as `host:port`
+  nodes: []
+  # -- Name of the primary the sentinels watch
+  sentinelMaster: mymaster
   host: ""
   port: 6379
-  # -- Database index, so two installs can share one server
+  # -- Database index, so two installs can share one server (`standalone` only)
   database: 0
   # -- Use TLS (`rediss://`)
   tls: false
@@ -401,6 +419,34 @@ externalS3:
   existingSecret: ""
   existingSecretAccessKeyKey: access-key
   existingSecretSecretKeyKey: secret-key
+
+# -- The AI engine, run as its own pod next to Stirling-PDF
+engine:
+  enabled: false
+  image:
+    registry: ghcr.io
+    repository: stirling-tools/stirling-engine
+    # -- Defaults to the chart appVersion. Keep it on the same version as Stirling-PDF.
+    tag: ""
+    pullPolicy: IfNotPresent
+  # -- Required. Secret whose keys become the engine's environment: `STIRLING_ENGINE_SHARED_SECRET`
+  # (any long random string) and your provider keys, e.g. `ANTHROPIC_API_KEY` and `VOYAGE_API_KEY`
+  existingSecret: ""
+  # -- Extra engine environment, e.g. `STIRLING_SMART_MODEL`
+  envs: []
+  resources:
+    requests:
+      cpu: 250m
+      memory: 1Gi
+    limits:
+      memory: 2Gi
+  # -- Holds indexed documents and AI settings saved in the admin UI. Without it a restart loses both,
+  # and the engine goes back to its default provider.
+  persistence:
+    enabled: true
+    size: 5Gi
+    # storageClass: "-"
+    # existingClaim:
 
 # -- HTTPRoute (Gateway API) for load balancing.
 # When enabled, an HTTPRoute resource is rendered alongside (or instead of) the Ingress.
