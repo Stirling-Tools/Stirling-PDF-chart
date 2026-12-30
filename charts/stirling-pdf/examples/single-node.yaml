@@ -7,6 +7,6 @@ persistence:
 resources:
   requests:
     cpu: 500m
-    memory: 2Gi
+    memory: 4Gi
   limits:
-    memory: 2Gi
+    memory: 4Gi

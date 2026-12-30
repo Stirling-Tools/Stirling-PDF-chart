@@ -37,9 +37,15 @@ spec:
   revisionHistoryLimit: 10
   template:
     metadata:
-      {{- with .Values.podAnnotations }}
+      {{- $checksum := include "stirlingpdf.credentialsChecksum" . }}
+      {{- if or .Values.podAnnotations $checksum }}
       annotations:
+        {{- with $checksum }}
+        checksum/credentials: {{ . }}
+        {{- end }}
+        {{- with .Values.podAnnotations }}
         {{- toYaml . | nindent 8 }}
+        {{- end }}
       {{- end }}
       labels:
         {{- include "stirlingpdf.selectorLabels" . | nindent 8 }}
@@ -73,7 +79,9 @@ spec:
       {{- if not (or (has $path $userPaths) (eq $path (trimSuffix "/" $.Values.persistence.path)) (has $name $userVolumes)) }}{{ $_ := set $uidDirs $name $path }}{{ end }}
       {{- end }}
       {{- end }}
-      {{- if or $permissions $waitFor $nonRoot .Values.deployment.initContainers }}
+      {{- $trusted := or .Values.trustedCertificates.existingSecret .Values.trustedCertificates.existingConfigMap }}
+      {{- $webhooks := not (or (has "/app/policy-webhook-spool" $userPaths) (has "webhook-spool" $userVolumes)) }}
+      {{- if or $permissions $waitFor $nonRoot $trusted .Values.deployment.initContainers }}
       initContainers:
       {{- if $permissions }}
       - name: volume-permissions
@@ -110,6 +118,30 @@ spec:
           mountPath: /writable-etc
         {{- end }}
       {{- end }}
+      {{- if $trusted }}
+      - name: trust-certificates
+        image: {{ include "stirlingpdf.image" . | quote }}
+        imagePullPolicy: {{ .Values.image.pullPolicy }}
+        securityContext:
+          {{- toYaml .Values.containerSecurityContext | nindent 10 }}
+        command:
+        - bash
+        - -c
+        - |
+          set -e
+          cp "$JAVA_HOME/lib/security/cacerts" /trusted/cacerts
+          chmod 644 /trusted/cacerts
+          # keytool reads one certificate per file, and a bundle holds several
+          awk '/BEGIN CERTIFICATE/ {n++} n {print > ("/trusted/" n ".crt")}' \
+            $(ls /certificates/*.crt /certificates/*.pem 2>/dev/null)
+          for certificate in /trusted/*.crt; do
+            keytool -importcert -noprompt -keystore /trusted/cacerts -storepass changeit \
+              -alias "private-$(basename "$certificate" .crt)" -file "$certificate"
+          done
+        volumeMounts:
+        - {name: certificates, mountPath: /certificates, readOnly: true}
+        - {name: trusted, mountPath: /trusted}
+      {{- end }}
       {{- if $waitFor }}
       # Holds the app back until its database, Valkey and S3 accept connections
       - name: wait-for-dependencies
@@ -121,13 +153,19 @@ spec:
         - bash
         - -c
         - |
+          any_up() {
+            for node in ${1//,/ }; do
+              timeout 3 bash -c "exec 3<>/dev/tcp/${node%:*}/${node##*:}" 2>/dev/null && return 0
+            done
+            return 1
+          }
           for dep in {{ $deps }}; do
-            host=${dep%:*}; port=${dep##*:}; n=0
-            until timeout 3 bash -c "exec 3<>/dev/tcp/$host/$port" 2>/dev/null; do
-              [ $((n % 10)) -eq 0 ] && echo "waiting for $host:$port"
+            n=0
+            until any_up "$dep"; do
+              [ $((n % 10)) -eq 0 ] && echo "waiting for $dep"
               n=$((n + 1)); sleep 2
             done
-            echo "$host:$port is up"
+            echo "$dep is up"
           done
         {{- with .Values.waitForDependencies.resources }}
         resources:
@@ -218,6 +256,13 @@ spec:
 {{- if and $arbitraryUid (not (has "/etc/passwd" $userPaths)) }}
         - {name: stirling-passwd, mountPath: /etc/passwd, subPath: passwd, readOnly: true}
 {{- end }}
+{{- if $trusted }}
+        - {name: trusted, mountPath: /opt/java/openjdk/lib/security/cacerts, subPath: cacerts, readOnly: true}
+{{- end }}
+{{- if $webhooks }}
+        # The app keeps webhook deliveries here until they are processed, and the image leaves it read-only
+        - {name: webhook-spool, mountPath: /app/policy-webhook-spool}
+{{- end }}
 {{- range $name, $path := $uidDirs }}
         - {name: {{ $name }}, mountPath: {{ $path }}}
 {{- end }}
@@ -269,6 +314,22 @@ spec:
       {{- end }}
       {{- if $arbitraryUid }}
       - name: stirling-passwd
+        emptyDir: {}
+      {{- end }}
+      {{- if $trusted }}
+      - name: trusted
+        emptyDir: {}
+      - name: certificates
+        {{- if .Values.trustedCertificates.existingSecret }}
+        secret:
+          secretName: {{ .Values.trustedCertificates.existingSecret }}
+        {{- else }}
+        configMap:
+          name: {{ .Values.trustedCertificates.existingConfigMap }}
+        {{- end }}
+      {{- end }}
+      {{- if $webhooks }}
+      - name: webhook-spool
         emptyDir: {}
       {{- end }}
       {{- range $name, $_ := $uidDirs }}

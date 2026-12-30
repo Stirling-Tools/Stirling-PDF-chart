@@ -1,6 +1,6 @@
 # stirling-pdf-chart
 
-![Version: 4.1.0](https://img.shields.io/badge/Version-4.1.0-informational?style=flat-square) ![AppVersion: 3.5.0](https://img.shields.io/badge/AppVersion-3.5.0-informational?style=flat-square)
+![Version: 4.2.0](https://img.shields.io/badge/Version-4.2.0-informational?style=flat-square) ![AppVersion: 3.6.3](https://img.shields.io/badge/AppVersion-3.6.3-informational?style=flat-square)
 
 locally hosted web application that allows you to perform various operations on PDF files
 
@@ -26,9 +26,9 @@ Add the following repo to use the chart:
 helm repo add stirling-pdf https://docs.stirlingpdf.com/Stirling-PDF-chart
 ```
 
-## OpenShift
+## OpenShift and non-root clusters
 
-`deployment.arbitraryUid: auto` (the default) detects OpenShift and runs under its assigned UID: it drops `fsGroup: 1000` (not when set to `false`), adds a passwd entry and mounts writable `emptyDir`s over the image's data directories. Use `true` on other platforms that assign UIDs (with `securityContext.fsGroup: null` if they assign the group too), and pass `--api-versions security.openshift.io/v1` to `helm template`.
+`deployment.arbitraryUid: auto` (the default) turns on for OpenShift, which assigns a UID, and for a `securityContext` that asks for a non-root user: it drops `fsGroup: 1000` on OpenShift (not when set to `false`), adds a passwd entry and mounts writable `emptyDir`s over the image's data directories. Use `true` on other platforms that assign UIDs (with `securityContext.fsGroup: null` if they assign the group too), and pass `--api-versions security.openshift.io/v1` to `helm template`.
 
 ## Values
 
@@ -42,27 +42,35 @@ helm repo add stirling-pdf https://docs.stirlingpdf.com/Stirling-PDF-chart
 | commonLabels | object | `{}` | Labels to apply to all resources |
 | containerSecurityContext | object | `{}` | Container-level securityContext for the Stirling-PDF container |
 | deployment.annotations | object | `{}` | Stirling-pdf Deployment annotations |
-| deployment.arbitraryUid | string | `"auto"` | Run under a UID the image does not know (passwd entry + writable data dirs; on OpenShift also drops fsGroup 1000). `auto` enables it when the cluster serves `security.openshift.io/v1`. |
+| deployment.arbitraryUid | string | `"auto"` | Run under a UID the image does not know (passwd entry + writable data dirs; on OpenShift also drops fsGroup 1000). `auto` enables it on OpenShift (`security.openshift.io/v1`) and when a securityContext asks for a non-root user. |
 | deployment.extraVolumeMounts | list | `[]` | Additional volumes to mount |
 | deployment.extraVolumes | list | `[]` | Additional volumes |
 | deployment.initContainers | list | `[]` | Extra init containers, run after the chart's own init containers |
 | deployment.labels | object | `{}` |  |
-| deployment.preStopSleepSeconds | int | `10` | Seconds a terminating pod keeps receiving no new traffic before the app is stopped. Gives Services and ingress controllers time to drop the pod, so rolling updates do not fail requests. |
+| deployment.preStopSleepSeconds | int | `10` | Seconds a terminating pod keeps receiving no new traffic before the app is stopped. Running jobs stop with the app, so with 2 or more pods raise it (and the grace period) above your longest job. |
 | deployment.sidecarContainers | object | `{}` | of the chart's content, send notifications... |
 | deployment.terminationGracePeriodSeconds | int | `60` | Time allowed for a graceful shutdown (preStop sleep plus the app draining in-flight requests) |
+| engine | object | `{"enabled":false,"envs":[],"existingSecret":"","image":{"pullPolicy":"IfNotPresent","registry":"ghcr.io","repository":"stirling-tools/stirling-engine","tag":""},"persistence":{"enabled":true,"size":"5Gi"},"resources":{"limits":{"memory":"2Gi"},"requests":{"cpu":"250m","memory":"1Gi"}}}` | The AI engine, run as its own pod next to Stirling-PDF |
+| engine.envs | list | `[]` | Extra engine environment, e.g. `STIRLING_SMART_MODEL` |
+| engine.existingSecret | string | `""` | Required. Secret whose keys become the engine's environment: `STIRLING_ENGINE_SHARED_SECRET` (any long random string) and your provider keys, e.g. `ANTHROPIC_API_KEY` and `VOYAGE_API_KEY` |
+| engine.image.tag | string | `""` | Defaults to the chart appVersion. Keep it on the same version as Stirling-PDF. |
+| engine.persistence | object | `{"enabled":true,"size":"5Gi"}` | Holds indexed documents and AI settings saved in the admin UI. Without it a restart loses both, and the engine goes back to its default provider. |
 | envs | list | `[]` | Environment variables to add to the stirling-pdf pods. These are applied after the variables the chart generates, so an entry here overrides a chart-generated one of the same name. |
 | envsFrom | list | `[]` | Environment variables from secrets or configmaps to add to the stirling-pdf pods |
-| externalDatabase | object | `{"database":"stirling","existingSecret":"","existingSecretPasswordKey":"password","host":"","jdbcUrl":"","password":"","port":5432,"username":"stirling"}` | Your PostgreSQL server, used when `host` or `jdbcUrl` is set |
-| externalDatabase.jdbcUrl | string | `""` | Full JDBC URL, overrides host/port/database (e.g. to add `?sslmode=require`) |
+| externalDatabase | object | `{"database":"stirling","existingSecret":"","existingSecretPasswordKey":"password","host":"","jdbcUrl":"","password":"","port":5432,"username":"stirling"}` | Your PostgreSQL server, used when `host` or `jdbcUrl` is set. Each pod opens up to 10 connections, so allow 10 x (the most pods you run, plus those a rolling update adds). |
+| externalDatabase.jdbcUrl | string | `""` | Full JDBC URL, overrides host/port/database (e.g. to add `?sslmode=require`). For a private CA, use `trustedCertificates` with `?sslmode=verify-full&sslfactory=org.postgresql.ssl.DefaultJavaSSLFactory`. |
 | externalDatabase.password | string | `""` | Stored in a Secret created by the chart. Prefer `existingSecret`. |
 | externalS3 | object | `{"accessKey":"","allowPrivateEndpoints":false,"bucket":"","endpoint":"","existingSecret":"","existingSecretAccessKeyKey":"access-key","existingSecretSecretKeyKey":"secret-key","pathStyleAccess":false,"region":"us-east-1","secretKey":""}` | Your S3-compatible bucket, used in cluster mode for job files (and for stored files with a licence) |
 | externalS3.accessKey | string | `""` | Leave both keys and `existingSecret` empty to use the AWS default credential chain (e.g. IRSA) |
 | externalS3.allowPrivateEndpoints | bool | `false` | Must be true when the endpoint resolves to a private IP (e.g. an in-cluster server) |
 | externalS3.endpoint | string | `""` | Blank uses AWS's regional endpoint; otherwise the full URL, e.g. https://<account>.r2.cloudflarestorage.com |
 | externalS3.pathStyleAccess | bool | `false` | true for MinIO/Ceph style servers, false for AWS |
-| externalValkey | object | `{"database":0,"existingSecret":"","existingSecretPasswordKey":"password","host":"","password":"","port":6379,"tls":false,"username":""}` | Your Valkey or Redis server (standalone), used in cluster mode. It must run with `maxmemory-policy noeviction`. |
-| externalValkey.database | int | `0` | Database index, so two installs can share one server |
+| externalValkey | object | `{"database":0,"existingSecret":"","existingSecretPasswordKey":"password","host":"","mode":"standalone","nodes":[],"password":"","port":6379,"sentinelMaster":"mymaster","tls":false,"username":""}` | Your Valkey or Redis server, used in cluster mode. It must run with `maxmemory-policy noeviction`. |
+| externalValkey.database | int | `0` | Database index, so two installs can share one server (`standalone` only) |
+| externalValkey.mode | string | `"standalone"` | `standalone` (uses `host` and `port`), `sentinel` or `cluster` (both use `nodes`) |
+| externalValkey.nodes | list | `[]` | Sentinels, or cluster seed nodes, as `host:port` |
 | externalValkey.password | string | `""` | Stored in a Secret created by the chart. Prefer `existingSecret`. |
+| externalValkey.sentinelMaster | string | `"mymaster"` | Name of the primary the sentinels watch |
 | externalValkey.tls | bool | `false` | Use TLS (`rediss://`) |
 | extraArgs | list | `[]` |  |
 | httpRoute | object | `{"annotations":{},"enabled":false,"hostnames":[],"labels":{},"parentRefs":[],"rules":[]}` | HTTPRoute (Gateway API) for load balancing. When enabled, an HTTPRoute resource is rendered alongside (or instead of) the Ingress. |
@@ -98,18 +106,18 @@ helm repo add stirling-pdf https://docs.stirlingpdf.com/Stirling-PDF-chart
 | premium.key | string | `""` | Licence key. Stored in a Secret created by the chart. Prefer `existingSecret`. |
 | priorityClassName | string | `""` |  |
 | probes.liveness.enabled | bool | `true` |  |
-| probes.liveness.failureThreshold | int | `3` |  |
+| probes.liveness.failureThreshold | int | `6` |  |
 | probes.liveness.initialDelaySeconds | int | `5` |  |
-| probes.liveness.periodSeconds | int | `10` |  |
+| probes.liveness.periodSeconds | int | `15` |  |
 | probes.liveness.successThreshold | int | `1` |  |
-| probes.liveness.timeoutSeconds | int | `5` |  |
+| probes.liveness.timeoutSeconds | int | `10` |  |
 | probes.livenessHttpGetConfig.scheme | string | `"HTTP"` |  |
 | probes.readiness.enabled | bool | `true` |  |
-| probes.readiness.failureThreshold | int | `3` |  |
+| probes.readiness.failureThreshold | int | `6` |  |
 | probes.readiness.initialDelaySeconds | int | `5` |  |
 | probes.readiness.periodSeconds | int | `10` |  |
 | probes.readiness.successThreshold | int | `1` |  |
-| probes.readiness.timeoutSeconds | int | `5` |  |
+| probes.readiness.timeoutSeconds | int | `10` |  |
 | probes.readinessHttpGetConfig.scheme | string | `"HTTP"` |  |
 | probes.startup.enabled | bool | `true` |  |
 | probes.startup.failureThreshold | int | `60` |  |
@@ -141,9 +149,8 @@ helm repo add stirling-pdf https://docs.stirlingpdf.com/Stirling-PDF-chart
 | serviceAccount.automountServiceAccountToken | bool | `false` |  |
 | serviceAccount.create | bool | `true` |  |
 | serviceAccount.name | string | `""` |  |
-| serviceMonitor.enabled | bool | `false` |  |
-| serviceMonitor.labels | object | `{}` |  |
-| serviceMonitor.metricsPath | string | `"/metrics"` |  |
+| serviceMonitor | object | `{"enabled":false,"labels":{},"metricsPath":""}` | Needs a Team or Enterprise licence. While login is on the app asks for an `X-API-KEY` header, which a ServiceMonitor cannot send, so then scrape the metrics path with your own Prometheus job instead. |
+| serviceMonitor.metricsPath | string | `""` | Left empty, `/actuator/prometheus` under `rootPath` |
 | sharedKeys | object | `{"automaticallyGeneratedKey":"","automaticallyGeneratedUuid":"","credentialEncryptionKey":"","existingSecret":""}` | Keys every pod must share. Used when a database or cluster mode is on; otherwise the app keeps its own keys in /configs. Left empty, the chart generates them once and keeps them across upgrades. |
 | sharedKeys.automaticallyGeneratedKey | string | `""` | AUTOMATICALLYGENERATED_KEY (any UUID) |
 | sharedKeys.automaticallyGeneratedUuid | string | `""` | AUTOMATICALLYGENERATED_UUID (any UUID) |
@@ -152,5 +159,6 @@ helm repo add stirling-pdf https://docs.stirlingpdf.com/Stirling-PDF-chart
 | strategy | object | `{}` | Deployment update strategy. Left empty, a single pod with a persistent volume gets `RollingUpdate` with `maxSurge: 0`, so the old pod stops before the new one opens the same embedded database. |
 | tolerations | list | `[]` |  |
 | topologySpreadConstraints | list | `[]` | Spread pods across nodes or zones, for example `[{maxSkew: 1, topologyKey: kubernetes.io/hostname, whenUnsatisfiable: ScheduleAnyway, labelSelector: {matchLabels: {app.kubernetes.io/instance: <release>}}}]` |
+| trustedCertificates | object | `{"existingConfigMap":"","existingSecret":""}` | Certificates of a private CA to trust for PostgreSQL, Valkey, S3 and single sign-on. Every `.crt` and `.pem` file in the Secret or ConfigMap is added to the ones Java already trusts. |
 | volumePermissions | object | `{"image":{"pullPolicy":"IfNotPresent","registry":"docker.io","repository":"library/busybox","tag":"1.37"}}` | volumePermissions: Change the owner of the persistent volume mountpoint to RunAsUser:fsGroup. Only used when securityContext.enabled is false and persistence is on. |
 | waitForDependencies | object | `{"enabled":true,"resources":{}}` | Wait in an init container until the database and Valkey accept TCP connections, so the app does not crash-loop while they start. Uses the Stirling-PDF image, so nothing extra is pulled. |

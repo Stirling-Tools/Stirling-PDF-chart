@@ -34,7 +34,7 @@ Fails rendering on value combinations that cannot work, with a message saying wh
 {{- fail "cluster.enabled=true needs a shared PostgreSQL database: set externalDatabase.host or externalDatabase.jdbcUrl." -}}
 {{- end -}}
 {{- if not (include "stirlingpdf.valkey.enabled" .) -}}
-{{- fail "cluster.enabled=true needs Valkey (or Redis): set externalValkey.host." -}}
+{{- fail "cluster.enabled=true needs Valkey (or Redis): set externalValkey.host, or externalValkey.nodes for sentinel and cluster modes." -}}
 {{- end -}}
 {{- if not (include "stirlingpdf.s3.enabled" .) -}}
 {{- fail "cluster.enabled=true needs S3 storage for job files: set externalS3.bucket." -}}
@@ -42,6 +42,18 @@ Fails rendering on value combinations that cannot work, with a message saying wh
 {{- if not $v.premium.enabled -}}
 {{- fail "cluster.enabled=true needs a Server or Enterprise licence, or the app refuses to start. Set premium.enabled=true with premium.key or premium.existingSecret." -}}
 {{- end -}}
+{{- end -}}
+{{- if not (has $v.externalValkey.mode (list "standalone" "sentinel" "cluster")) -}}
+{{- fail "externalValkey.mode must be standalone, sentinel or cluster." -}}
+{{- end -}}
+{{- if and (ne $v.externalValkey.mode "standalone") (ne (int $v.externalValkey.database) 0) -}}
+{{- fail "externalValkey.database only works with mode=standalone. Give each install its own Valkey in sentinel and cluster modes." -}}
+{{- end -}}
+{{- if and $v.engine.enabled (not $v.engine.existingSecret) -}}
+{{- fail "engine.enabled=true needs engine.existingSecret: a Secret with STIRLING_ENGINE_SHARED_SECRET and your AI provider keys." -}}
+{{- end -}}
+{{- if and $v.trustedCertificates.existingSecret $v.trustedCertificates.existingConfigMap -}}
+{{- fail "Set only one of trustedCertificates.existingSecret and trustedCertificates.existingConfigMap." -}}
 {{- end -}}
 {{- $userKey := false -}}
 {{- range $v.envs -}}{{- if eq .name "PREMIUM_KEY" -}}{{- $userKey = true -}}{{- end -}}{{- end -}}
@@ -65,7 +77,7 @@ older version causes this, because it skips the new chart's defaults.
 */}}
 {{- define "stirlingpdf.checkValues" -}}
 {{- $missing := list -}}
-{{- range $k := list "cluster" "premium" "sharedKeys" "externalDatabase" "externalValkey" "externalS3" "autoscaling" "podDisruptionBudget" "waitForDependencies" -}}
+{{- range $k := list "cluster" "premium" "sharedKeys" "externalDatabase" "externalValkey" "externalS3" "autoscaling" "podDisruptionBudget" "waitForDependencies" "engine" "trustedCertificates" -}}
 {{- if not (hasKey $.Values $k) }}{{ $missing = append $missing $k }}{{ end -}}
 {{- end -}}
 {{- if not (hasKey (.Values.probes | default dict) "startup") }}{{ $missing = append $missing "probes.startup" }}{{ end -}}
